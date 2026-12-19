@@ -8,7 +8,7 @@ lifecycleRuntimeKtx = "2.11.0"
 lifecycleViewmodelCompose = "2.11.0"
 activityCompose = "1.13.0"
 ksp = "2.3.10"
-kotlin = "2.4.10"
+kotlin = "2.5.0"
 composeBom = "2026.06.01"
 ui = "1.11.4"
 navigationCompose = "2.9.8"
@@ -17,7 +17,7 @@ room3CommonJvm = "3.0.1"
 room3Runtime = "3.0.1"
 media3Database = "1.10.1"
 androidImageCropper = "4.7.0"
-licenseReport = "3.1.4"
+licenseReport = "3.1.6"
 # ... (rest of the versions if I had them, but I'll just target the specific lines)
 
 [libraries]
