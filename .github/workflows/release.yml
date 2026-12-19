@@ -1,4 +1,3 @@
-
       - name: Sign APK
         uses: r0adkll/sign-android-release@v1
         id: sign_app
