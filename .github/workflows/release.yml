@@ -101,7 +101,7 @@ jobs:
         with:
           tag_name: v${{ env.NEW_VERSION_NAME }}
           name: Release v${{ env.NEW_VERSION_NAME }}
-          files: app/build/outputs/apk/release/Sticky-r${{ env.NEW_VERSION_NAME }}.apk
+          files: Sticky-r${{ env.NEW_VERSION_NAME }}.apk
           draft: false
           prerelease: false
         env:
