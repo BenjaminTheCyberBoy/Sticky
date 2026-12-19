@@ -1,3 +1,4 @@
+
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
@@ -6,6 +7,13 @@
   "labels": ["dependencies"],
   "dependencyDashboard": true,
   "prConcurrentLimit": 5,
+  "hostRules": [
+    {
+      "matchHost": "repo.maven.apache.org",
+      "concurrentRequestLimit": 1,
+      "maxRequestsPerSecond": 0.5
+    }
+  ],
   "packageRules": [
     {
       "groupName": "Kotlin and Android dependencies",
@@ -20,3 +28,4 @@
     }
   ]
 }
+
