@@ -1,6 +1,6 @@
 [versions]
 agp = "9.2.1"
-coreKtx = "1.19.0"
+coreKtx = "1.20.0"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
@@ -17,7 +17,7 @@ room3CommonJvm = "3.0.1"
 room3Runtime = "3.0.1"
 media3Database = "1.10.1"
 androidImageCropper = "4.7.0"
-licenseReport = "3.1.4"
+licenseReport = "3.1.6"
 # ... (rest of the versions if I had them, but I'll just target the specific lines)
 
 [libraries]
