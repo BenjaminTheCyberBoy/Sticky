@@ -39,4 +39,87 @@ jobs:
             exit 1
           fi
 
-          VERSION=$(tr -d '[:space:]'
+          # "|| true" because read returns non-zero when the file has no trailing newline
+          read -r VERSION < version.txt || true
+          VERSION="${VERSION//[[:space:]]/}"
+
+          re='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if ! [[ "$VERSION" =~ $re ]]; then
+            echo "ERROR: Invalid version: '$VERSION'"
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+          PATCH=$((PATCH + 1))
+          NEW_VERSION="$MAJOR.$MINOR.$PATCH"
+
+          echo "$NEW_VERSION" > version.txt
+          echo "NEW_VERSION_NAME=$NEW_VERSION" >> "$GITHUB_ENV"
+          echo "New Sticky version: $NEW_VERSION"
+
+      - name: Check release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${NEW_VERSION_NAME}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "ERROR: Release $TAG already exists"
+            exit 1
+          fi
+
+      - name: Build release APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew -PversionName="$NEW_VERSION_NAME" assembleRelease
+
+      - name: Sign APK
+        uses: r0adkll/sign-android-release@v1
+        id: sign_app
+        with:
+          releaseDirectory: app/build/outputs/apk/release
+          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
+          alias: ${{ secrets.ALIAS }}
+          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+        env:
+          BUILD_TOOLS_VERSION: "34.0.0"
+
+      - name: Rename signed APK
+        env:
+          SOURCE: ${{ steps.sign_app.outputs.signedReleaseFile }}
+        run: |
+          set -e
+
+          DEST="app/build/outputs/apk/release/Sticky-v${NEW_VERSION_NAME}.apk"
+
+          test -f "$SOURCE"
+          mv "$SOURCE" "$DEST"
+
+          echo "APK_PATH=$DEST" >> "$GITHUB_ENV"
+          ls -lh "$DEST"
+
+      - name: Verify APK
+        run: |
+          test -s "$APK_PATH"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.NEW_VERSION_NAME }}
+          name: Sticky v${{ env.NEW_VERSION_NAME }}
+          files: ${{ env.APK_PATH }}
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Save updated version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add version.txt
+          git commit -m "chore: bump version to v${NEW_VERSION_NAME} [skip ci]"
+          git push origin HEAD:master
