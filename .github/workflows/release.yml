@@ -14,18 +14,11 @@
         id: rename_apk
         run: |
           set -e
-
           SOURCE="${{ steps.sign_app.outputs.signedReleaseFile }}"
           DEST="app/build/outputs/apk/release/Sticky-r${{ env.NEW_VERSION_NAME }}.apk"
 
-          if [ ! -f "$SOURCE" ]; then
-            echo "::error::Signed APK not found: $SOURCE"
-            exit 1
-          fi
-
+          test -f "$SOURCE"
           mv "$SOURCE" "$DEST"
-
-          echo "APK renamed successfully:"
           ls -lh "$DEST"
 
       - name: Verify APK
@@ -43,4 +36,3 @@
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
