@@ -101,8 +101,13 @@ jobs:
         with:
           tag_name: v${{ env.NEW_VERSION_NAME }}
           name: Release v${{ env.NEW_VERSION_NAME }}
-          files: Sticky-r${{ env.NEW_VERSION_NAME }}.apk
+          files: ${{ steps.sign_app.outputs.signedReleaseFile }}
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
+        - name: Rename signed APK
+        run: |
+          mv "${{ steps.sign_app.outputs.signedReleaseFile }}" \
+             "app/build/outputs/apk/release/Sticky-r${{ env.NEW_VERSION_NAME }}.apk"
