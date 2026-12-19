@@ -11,6 +11,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,50 +26,43 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Read version name
+        shell: bash
         run: |
-          # Adjust this to wherever your version lives (build.gradle, gradle.properties, etc.)
-          VERSION=$(grep -m1 'versionName' app/build.gradle* | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/')
-          echo "NEW_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import glob
+          import re
+          import os
+          import sys
 
-      - name: Build release APK
+          version = None
+
+          for path in glob.glob("app/build.gradle*"):
+              with open(path, encoding="utf-8") as f:
+                  content = f.read()
+
+              match = re.search(
+                  r'\bversionName\s*=?\s*["\']([^"\']+)["\']',
+                  content
+              )
+
+              if match:
+                  version = match.group(1).strip()
+                  break
+
+          if not version:
+              sys.exit("ERROR: Could not find versionName in app/build.gradle or app/build.gradle.kts")
+
+          if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+-]*', version):
+              sys.exit(f"ERROR: Invalid versionName: {version}")
+
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"NEW_VERSION_NAME={version}\n")
+
+          print(f"Release version: {version}")
+          PY
+
+      - name: Verify version
         run: |
-          chmod +x ./gradlew
-          ./gradlew assembleRelease
-
-      - name: Sign APK
-        uses: r0adkll/sign-android-release@v1
-        id: sign_app
-        with:
-          releaseDirectory: app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
-          alias: ${{ secrets.ALIAS }}
-          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
-        env:
-          BUILD_TOOLS_VERSION: "34.0.0"
-
-      - name: Rename signed APK
-        id: rename_apk
-        run: |
-          set -e
-          SOURCE="${{ steps.sign_app.outputs.signedReleaseFile }}"
-          DEST="app/build/outputs/apk/release/Sticky-v${{ env.NEW_VERSION_NAME }}.apk"
-          test -f "$SOURCE"
-          mv "$SOURCE" "$DEST"
-          ls -lh "$DEST"
-
-      - name: Verify APK
-        run: |
-          test -s "app/build/outputs/apk/release/Sticky-v${{ env.NEW_VERSION_NAME }}.apk"
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.NEW_VERSION_NAME }}
-          name: Release v${{ env.NEW_VERSION_NAME }}
-          files: app/build/outputs/apk/release/Sticky-v${{ env.NEW_VERSION_NAME }}.apk
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          if [ -z "$NEW_VERSION_NAME" ]; then
+            echo "ERROR: Version number is missing!"
+            exit 1
