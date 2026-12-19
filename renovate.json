@@ -5,7 +5,9 @@
   "schedule": ["before 5am on Saturday"],
   "timezone": "Africa/Johannesburg",
   "labels": ["dependencies"],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "prConcurrentLimit": 5,
   "hostRules": [
     {
