@@ -17,7 +17,7 @@ room3CommonJvm = "3.0.3"
 room3Runtime = "3.0.3"
 media3Database = "1.11.1"
 androidImageCropper = "4.7.0"
-licenseReport = "3.1.4"
+licenseReport = "3.1.6"
 # ... (rest of the versions if I had them, but I'll just target the specific lines)
 
 [libraries]
