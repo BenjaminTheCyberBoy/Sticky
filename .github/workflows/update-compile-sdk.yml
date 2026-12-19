@@ -1,0 +1,186 @@
+name: Update compileSdk
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-compile-sdk
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update Android compileSdk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Discover latest stable SDK
+        id: sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sdkmanager --list --channel=0 > sdk-list.txt
+
+          PACKAGE=$(python3 - <<'PY'
+          import re
+
+          packages = set()
+
+          with open("sdk-list.txt") as f:
+              for line in f:
+                  match = re.match(
+                      r"^\s*(platforms;android-(\d+))\s+\|",
+                      line
+                  )
+                  if match:
+                      packages.add((int(match.group(2)), match.group(1)))
+
+          if not packages:
+              raise SystemExit("No stable Android SDK platforms found")
+
+          print(max(packages)[1])
+          PY
+          )
+
+          echo "Installing $PACKAGE"
+          sdkmanager --install "$PACKAGE"
+
+          API="${PACKAGE##*android-}"
+          PLATFORM="$ANDROID_HOME/platforms/android-$API"
+
+          if [ ! -f "$PLATFORM/source.properties" ]; then
+            echo "Missing SDK source.properties"
+            exit 1
+          fi
+
+          MINOR=$(awk -F= '
+            /^AndroidVersion.MinorApiLevel=/ {
+              print $2
+            }
+          ' "$PLATFORM/source.properties")
+
+          MINOR="${MINOR:-0}"
+
+          echo "api=$API" >> "$GITHUB_OUTPUT"
+          echo "minor=$MINOR" >> "$GITHUB_OUTPUT"
+
+          echo "Latest stable SDK: $API.$MINOR"
+
+      - name: Update compileSdk
+        id: update
+        env:
+          API: ${{ steps.sdk.outputs.api }}
+          MINOR: ${{ steps.sdk.outputs.minor }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("app/build.gradle.kts")
+          content = path.read_text()
+
+          api = int(os.environ["API"])
+          minor = int(os.environ["MINOR"])
+
+          # Supports both the integer DSL and expanded DSL.
+          pattern = re.compile(
+              r"compileSdk\s*=\s*(\d+)"
+              r"|compileSdk\s*\{\s*"
+              r"version\s*=\s*release\((\d+)\)\s*\{"
+              r"[^}]*minorApiLevel\s*=\s*(\d+)[^}]*\}\s*\}",
+              re.MULTILINE
+          )
+
+          match = pattern.search(content)
+
+          if not match:
+              raise SystemExit(
+                  "Could not find a supported compileSdk declaration"
+              )
+
+          if match.group(1):
+              current = (int(match.group(1)), 0)
+          else:
+              current = (
+                  int(match.group(2)),
+                  int(match.group(3))
+              )
+
+          latest = (api, minor)
+
+          print(f"Current compileSdk: {current[0]}.{current[1]}")
+          print(f"Latest compileSdk:  {api}.{minor}")
+
+          if latest <= current:
+              print("Already up to date.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  f.write("changed=false\n")
+              raise SystemExit(0)
+
+          replacement = f"""compileSdk {{
+              version = release({api}) {{
+                  minorApiLevel = {minor}
+              }}
+          }}"""
+
+          content = (
+              content[:match.start()]
+              + replacement
+              + content[match.end():]
+          )
+
+          path.write_text(content)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("changed=true\n")
+          PY
+
+      - name: Validate Gradle build
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug
+
+      - name: Create Pull Request
+        if: steps.update.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/update-compile-sdk
+          delete-branch: true
+          commit-message: "chore(android): update compileSdk"
+          title: "chore(android): update compileSdk"
+          body: |
+            ## Android SDK update
+
+            Automatically detected a newer stable Android SDK.
+
+            - API level: ${{ steps.sdk.outputs.api }}
+            - Minor API level: ${{ steps.sdk.outputs.minor }}
+
+            Only compileSdk has been changed.
+
+            targetSdk and minSdk remain unchanged.
+
+            The Android Gradle build has been validated.
+          labels: dependencies
