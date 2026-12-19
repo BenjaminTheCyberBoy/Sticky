@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: sticky-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -25,44 +29,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Read version name
+      - name: Read and increment version
         shell: bash
         run: |
-          python3 - <<'PY'
-          import glob
-          import re
-          import os
-          import sys
+          set -e
 
-          version = None
-
-          for path in glob.glob("app/build.gradle*"):
-              with open(path, encoding="utf-8") as f:
-                  content = f.read()
-
-              match = re.search(
-                  r'\bversionName\s*=?\s*["\']([^"\']+)["\']',
-                  content
-              )
-
-              if match:
-                  version = match.group(1).strip()
-                  break
-
-          if not version:
-              sys.exit("ERROR: Could not find versionName in app/build.gradle or app/build.gradle.kts")
-
-          if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+-]*', version):
-              sys.exit(f"ERROR: Invalid versionName: {version}")
-
-          with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write(f"NEW_VERSION_NAME={version}\n")
-
-          print(f"Release version: {version}")
-          PY
-
-      - name: Verify version
-        run: |
-          if [ -z "$NEW_VERSION_NAME" ]; then
-            echo "ERROR: Version number is missing!"
+          if [ ! -f version.txt ]; then
+            echo "ERROR: version.txt not found"
             exit 1
+          fi
+
+          VERSION=$(tr -d '[:space:]'
