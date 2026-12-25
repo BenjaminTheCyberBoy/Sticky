@@ -145,10 +145,22 @@ class StickerPackViewModel(
                         if (stickers.size > 30) {
                             return@withContext false to "No more than 30 stickers allowed in a pack"
                         }
+                        val pack = dao.getStickerPack(event.pack.packId)
+                            ?: return@withContext false to "Sticker pack not found"
+                        if (stickers.any { it.isAnimated != pack.isAnimated }) {
+                            return@withContext false to "Static and animated stickers cannot be mixed in one pack"
+                        }
+                        val limit = if (pack.isAnimated) 500L * 1024 else 100L * 1024
+                        if (stickers.any {
+                                val file = File(File(event.context.filesDir, "packs"), it.fileName)
+                                !file.isFile || file.length() > limit
+                            }) {
+                            return@withContext false to "A sticker is missing or exceeds the WhatsApp size limit"
+                        }
 
                         // Ensure tray icon exists and DB is updated
                         val trayFile = File(File(event.context.filesDir, "packs/${event.pack.packId}"), "tray.webp")
-                        if (event.pack.trayIcon.isEmpty() || !trayFile.exists()) {
+                        if (pack.trayIcon.isEmpty() || !trayFile.exists()) {
                             if (stickers.isNotEmpty()) {
                                 val firstStickerFile = File(event.context.filesDir, "packs/${stickers[0].fileName}")
                                 if (firstStickerFile.exists()) {
@@ -161,6 +173,9 @@ class StickerPackViewModel(
                                         dao.updateTrayIcon(event.pack.packId, trayPath)
                                     }
                                 }
+                            }
+                            if (!trayFile.isFile || trayFile.length() > 50L * 1024) {
+                                return@withContext false to "Tray icon is missing or exceeds 50 KB"
                             }
                         }
                         true to null

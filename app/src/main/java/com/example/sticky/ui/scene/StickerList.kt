@@ -1,6 +1,7 @@
 package com.example.sticky.ui.scene
 
 import android.net.Uri
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -22,7 +23,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,15 +37,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.example.sticky.event.StickerEvent
 import com.example.sticky.model.database.table.StickerTable
-import com.example.sticky.utils.image.convertImageToSticker
 import com.example.sticky.utils.image.getStickerUri
 import com.example.sticky.ui.viewmodel.StickerViewModel
 import com.example.sticky.ui.viewmodel.ViewModelFactory
 import com.example.sticky.utils.image.CanHubCropView
+import com.github.penfeizhou.animation.loader.FileLoader
+import com.github.penfeizhou.animation.webp.WebPDrawable
+import java.io.File
 import kotlin.uuid.Uuid
 
 @Composable
@@ -66,7 +72,9 @@ fun ImageSelector(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri ->
             if (uri != null) {
-                viewModel.onEvent(StickerEvent.ImageSelected(uri))
+                viewModel.selectImage(context, uri) { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
             } else {
                 viewModel.onEvent(StickerEvent.SelectingImage(false))
             }
@@ -88,21 +96,17 @@ fun ImageSelector(
                     view.setOnCropImageCompleteListener { _, result ->
                         if (result.isSuccessful && packId != null) {
                             val croppedUri = result.uriContent
-                            val relativePath = convertImageToSticker(context, croppedUri, packId, stickers.size)
-                            if (relativePath != null) {
-                                // If this is the first sticker, also create a proper 96x96 tray icon
-                                if (stickers.isEmpty()) {
-                                    com.example.sticky.utils.image.convertImageToTrayIcon(context, croppedUri, packId)
+                            if (croppedUri != null) {
+                                viewModel.saveCroppedImage(context, croppedUri) { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                 }
-                                viewModel.onEvent(StickerEvent.SetStickerFileName(relativePath))
-                                viewModel.onEvent(StickerEvent.SetStickerEmojis("☕")) // WhatsApp requires at least 1 emoji
-                                viewModel.onEvent(StickerEvent.SetStickerIsAnimated(false))
-                                viewModel.onEvent(StickerEvent.SaveSticker)
+                            } else {
+                                viewModel.onEvent(StickerEvent.ImageSelected(Uri.EMPTY))
+                                Toast.makeText(context, "Unable to crop image", Toast.LENGTH_LONG).show()
                             }
-                            // Return to grid
-                            viewModel.onEvent(StickerEvent.ImageSelected(Uri.EMPTY))
                         } else {
                             viewModel.onEvent(StickerEvent.ImageSelected(Uri.EMPTY))
+                            Toast.makeText(context, "Unable to crop image", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -123,7 +127,7 @@ fun ImageSelector(
             // --- GRID MODE ---
             StickerGridScreen(stickers = stickers)
 
-            AddstickerButton(onClick = {
+            if (!state.isSaving) AddstickerButton(onClick = {
                 if (stickers.size < 30) {
                     viewModel.onEvent(StickerEvent.SelectingImage(true))
                     singlePhotoPickerLauncher.launch(
@@ -133,6 +137,9 @@ fun ImageSelector(
                     Toast.makeText(context, "Cannot have more than 30 stickers", Toast.LENGTH_SHORT).show()
                 }
             })
+            if (state.isSaving) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            }
         }
     }
 }
@@ -169,10 +176,22 @@ fun StickerGridScreen(stickers: List<StickerTable>, modifier: Modifier = Modifie
             Card(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                StickerCard(
-                    uri = uri,
-                    modifier = Modifier.aspectRatio(1f)
-                )
+                if (sticker.isAnimated) {
+                    val file = remember(sticker.fileName) {
+                        File(File(context.filesDir, "packs"), sticker.fileName)
+                    }
+                    val drawable = remember(file) { WebPDrawable(FileLoader(file.absolutePath)) }
+                    DisposableEffect(drawable) {
+                        onDispose { drawable.stop() }
+                    }
+                    AndroidView(
+                        factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+                        update = { it.setImageDrawable(drawable) },
+                        modifier = Modifier.aspectRatio(1f)
+                    )
+                } else {
+                    StickerCard(uri = uri, modifier = Modifier.aspectRatio(1f))
+                }
             }
         }
     }

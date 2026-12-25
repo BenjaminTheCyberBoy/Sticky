@@ -14,6 +14,7 @@ import kotlin.uuid.Uuid
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class StickerPackArchiveTest {
@@ -84,4 +85,35 @@ class StickerPackArchiveTest {
         }
     }
 
+    @Test
+    fun animatedPackRoundTripsWithFilesLargerThanStaticLimit() {
+        val packId = Uuid.random()
+        val root = Files.createTempDirectory("sticky-animated-archive").toFile()
+        val packDir = root.resolve(packId.toString()).apply { mkdirs() }
+        val staging = Files.createTempDirectory("sticky-animated-staging").toFile()
+        try {
+            packDir.resolve("tray.webp").writeBytes(byteArrayOf(1))
+            val stickers = (1..3).map {
+                packDir.resolve("$it.webp").writeBytes(ByteArray(120 * 1024))
+                StickerTable(packId = packId, fileName = "$packId/$it.webp", emojis = "🙂", isAnimated = true)
+            }
+            val pack = StickerPackTable(packId = packId, name = "Animated", trayIcon = "$packId/tray.webp",
+                imageDataVersion = 0, isAnimated = true, createdAt = 1L)
+            val archive = ByteArrayOutputStream()
+            writeStickerPackArchive(pack, stickers, packDir, archive)
+            val imported = readAndValidateArchive(ByteArrayInputStream(archive.toByteArray()), staging)
+            assertTrue(imported.pack.isAnimated)
+            assertTrue(imported.stickers.all { it.isAnimated })
+            assertThrows(IllegalArgumentException::class.java) {
+                writeStickerPackArchive(pack.copy(isAnimated = false), stickers, packDir, ByteArrayOutputStream())
+            }
+            packDir.resolve("1.webp").writeBytes(ByteArray(500 * 1024 + 1))
+            assertThrows(IllegalArgumentException::class.java) {
+                writeStickerPackArchive(pack, stickers, packDir, ByteArrayOutputStream())
+            }
+        } finally {
+            staging.deleteRecursively()
+            root.deleteRecursively()
+        }
+    }
 }
