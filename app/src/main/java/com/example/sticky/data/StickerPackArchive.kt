@@ -25,7 +25,9 @@ import kotlin.uuid.Uuid
 private const val MANIFEST = "manifest.json"
 private const val MAX_ARCHIVE_BYTES = 50L * 1024 * 1024
 private const val MAX_STICKERS = 30
-private const val MAX_STICKER_BYTES = 100L * 1024
+private const val MAX_STATIC_STICKER_BYTES = 100L * 1024
+private const val MAX_ANIMATED_STICKER_BYTES = 500L * 1024
+private const val MAX_TRAY_BYTES = 100L * 1024
 
 data class ImportedStickerPack(val pack: StickerPackTable, val stickers: List<StickerTable>)
 
@@ -105,6 +107,9 @@ internal fun writeStickerPackArchive(
     packDir: File,
     output: OutputStream
 ) {
+    require(stickers.all { it.isAnimated == pack.isAnimated }) {
+        "Static and animated stickers cannot be mixed in one pack"
+    }
     ZipOutputStream(BufferedOutputStream(output)).use { zip ->
         val manifest = JSONObject().apply {
             put("formatVersion", 1)
@@ -131,13 +136,13 @@ internal fun writeStickerPackArchive(
 
         val tray = File(packDir, "tray.webp")
         require(tray.isFile) { "Tray icon is missing" }
-        addArchiveFile(zip, tray, "tray.webp", 100L * 1024)
+        addArchiveFile(zip, tray, "tray.webp", MAX_TRAY_BYTES)
         val packsDir = requireNotNull(packDir.parentFile)
         stickers.forEachIndexed { index, sticker ->
             val file = File(packsDir, sticker.fileName).canonicalFile
             require(file.path.startsWith(packsDir.canonicalPath + File.separator))
             require(file.isFile) { "Sticker file is missing" }
-            addArchiveFile(zip, file, "stickers/${index}_${file.name}", MAX_STICKER_BYTES)
+            addArchiveFile(zip, file, "stickers/${index}_${file.name}", stickerSizeLimit(sticker.isAnimated))
         }
     }
 }
@@ -177,7 +182,7 @@ internal fun readAndValidateArchive(input: InputStream, stagingDir: File): Archi
                     if (read < 0) break
                     entryBytes += read
                     total += read
-                    require(entryBytes <= MAX_STICKER_BYTES && total <= MAX_ARCHIVE_BYTES) { "Archive is too large" }
+                    require(entryBytes <= MAX_ANIMATED_STICKER_BYTES && total <= MAX_ARCHIVE_BYTES) { "Archive is too large" }
                     output.write(buffer, 0, read)
                 }
             }
@@ -191,6 +196,8 @@ internal fun readAndValidateArchive(input: InputStream, stagingDir: File): Archi
     val stickersJson = manifest.optJSONArray("stickers") ?: error("Sticker list missing")
     require(stickersJson.length() in 3..MAX_STICKERS) { "A pack must contain 3 to 30 stickers" }
     require(files.containsKey("tray.webp")) { "Tray icon missing" }
+    require(files.getValue("tray.webp").length() <= MAX_TRAY_BYTES) { "Tray icon is too large" }
+    val animated = manifest.optBoolean("isAnimated")
     val stickers = buildList {
         for (index in 0 until stickersJson.length()) {
             val item = stickersJson.getJSONObject(index)
@@ -202,8 +209,11 @@ internal fun readAndValidateArchive(input: InputStream, stagingDir: File): Archi
                     files.containsKey(archivePath) &&
                     File(archivePath).name.substringAfter('_', File(archivePath).name) == fileName
             ) { "Sticker file missing" }
+            val stickerAnimated = item.optBoolean("isAnimated")
+            require(stickerAnimated == animated) { "Static and animated stickers cannot be mixed in one pack" }
+            require(files.getValue(archivePath).length() <= stickerSizeLimit(stickerAnimated)) { "Sticker is too large" }
             add(StickerTable(packId = Uuid.random(), fileName = fileName,
-                emojis = item.optString("emojis"), isAnimated = item.optBoolean("isAnimated"),
+                emojis = item.optString("emojis"), isAnimated = stickerAnimated,
                 createdAt = item.optLong("createdAt", System.currentTimeMillis())))
         }
     }
@@ -211,12 +221,15 @@ internal fun readAndValidateArchive(input: InputStream, stagingDir: File): Archi
         StickerPackTable(
             name = name, trayIcon = "TEMP/tray.webp",
             imageDataVersion = manifest.optInt("imageDataVersion", 0),
-            isAnimated = manifest.optBoolean("isAnimated"),
+            isAnimated = animated,
             createdAt = manifest.optLong("createdAt", System.currentTimeMillis())
         ),
         stickers
     )
 }
+
+private fun stickerSizeLimit(animated: Boolean): Long =
+    if (animated) MAX_ANIMATED_STICKER_BYTES else MAX_STATIC_STICKER_BYTES
 
 internal fun isSafeArchivePath(path: String): Boolean =
     path.isNotBlank() && !path.startsWith("/") && !path.contains('\\') &&

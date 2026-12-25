@@ -11,13 +11,14 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.UUID
 import kotlin.uuid.Uuid
 
 /**
  * Converts a source image to a 512x512 WebP sticker and saves it in the pack's directory.
  * Returns the relative path (e.g., "1/1.webp") to be stored in the database.
  */
-fun convertImageToSticker(context: Context, sourceUri: Uri?, packId: Uuid, stickerCount: Int): String? {
+fun convertImageToSticker(context: Context, sourceUri: Uri?, packId: Uuid): String? {
     if (sourceUri == null) return null
     var inputStream: InputStream? = null
     return try {
@@ -35,7 +36,7 @@ fun convertImageToSticker(context: Context, sourceUri: Uri?, packId: Uuid, stick
         }
 
         // 3. Save with a name based on the number of stickers in the table
-        val fileName = "${stickerCount + 1}.webp"
+        val fileName = "${UUID.randomUUID()}.webp"
         val outputFile = File(packDir, fileName)
 
         val isCompressed = compressToWebP(resizedBitmap, outputFile)
@@ -47,6 +48,20 @@ fun convertImageToSticker(context: Context, sourceUri: Uri?, packId: Uuid, stick
         null
     } finally {
         inputStream?.close()
+    }
+}
+
+internal fun saveTrayIcon(context: Context, bitmap: Bitmap, packId: Uuid): String {
+    val tray = resizeWithAspectRatio(bitmap, 96)
+    try {
+        val packDir = File(File(context.filesDir, "packs"), packId.toString())
+        check(packDir.exists() || packDir.mkdirs()) { "Unable to create sticker pack directory" }
+        check(compressToWebP(tray, File(packDir, "tray.webp"), 50 * 1024)) {
+            "Unable to create tray icon"
+        }
+        return "$packId/tray.webp"
+    } finally {
+        tray.recycle()
     }
 }
 
@@ -112,10 +127,11 @@ private fun compressToWebP(bitmap: Bitmap, targetFile: File, maxFileSize: Int = 
     // Dynamically scale down quality if it leaks over limit
     do {
         stream.reset()
-        bitmap.compress(compressFormat, quality, stream)
+        if (!bitmap.compress(compressFormat, quality, stream)) return false
         quality -= 10
     } while (stream.size() > maxFileSize && quality > 10)
 
+    if (stream.size() > maxFileSize) return false
     // Write the valid byte array stream to disk
     return try {
         FileOutputStream(targetFile).use { fos ->

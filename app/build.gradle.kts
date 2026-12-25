@@ -71,6 +71,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.compose.material.icons.core)
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("com.github.penfeizhou.android.animation:awebpencoder:3.0.5")
 }
 
 licenseReport {
