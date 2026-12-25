@@ -18,6 +18,9 @@ interface StickerDAO {
     @Query("DELETE FROM sticker WHERE id = :id")
     suspend fun deleteSticker(id: Int)
 
+    @Query("DELETE FROM sticker WHERE packId = :packId")
+    suspend fun deleteStickersByPack(packId: Uuid)
+
     @Upsert
     suspend fun insertSticker(sticker: StickerTable)
 }

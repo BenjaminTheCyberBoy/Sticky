@@ -3,6 +3,7 @@ package com.example.sticky.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sticky.event.StickerPackEvent
+import com.example.sticky.data.StickerPackArchiveService
 import com.example.sticky.model.database.dao.StickerDAO
 import com.example.sticky.model.database.dao.StickerPackDAO
 import com.example.sticky.model.database.table.StickerPackTable
@@ -31,7 +32,9 @@ class StickerPackViewModel(
     val state = _state.asStateFlow()
 
     suspend fun getFirstStickerPath(packId: Uuid): String? {
-        return dao.getFirstStickerPath(packId)
+        return withContext(Dispatchers.IO) {
+            dao.getFirstStickerPath(packId)
+        }
     }
 
     fun onEvent(event: StickerPackEvent){
@@ -132,37 +135,52 @@ class StickerPackViewModel(
             }
             is StickerPackEvent.ExportToWhatsApp -> {
                 viewModelScope.launch {
-                    val stickers = withContext(Dispatchers.IO) {
-                        stickerDao.getStickersByPackSync(event.pack.packId)
-                    }
+                    val result = withContext(Dispatchers.IO) {
+                        val stickers = stickerDao.getStickersByPackSync(event.pack.packId)
 
-                    if (stickers.size < 3) {
-                        event.onResult(false, "You need at least 3 stickers in a pack")
-                        return@launch
-                    }
+                        if (stickers.size < 3) {
+                            return@withContext false to "You need at least 3 stickers in a pack"
+                        }
 
-                    if (stickers.size > 30) {
-                        event.onResult(false, "No more than 30 stickers allowed in a pack")
-                        return@launch
-                    }
+                        if (stickers.size > 30) {
+                            return@withContext false to "No more than 30 stickers allowed in a pack"
+                        }
 
-                    // Ensure tray icon exists and DB is updated
-                    val trayFile = File(File(event.context.filesDir, "packs/${event.pack.packId}"), "tray.webp")
-                    if (event.pack.trayIcon.isEmpty() || !trayFile.exists()) {
-                        if (stickers.isNotEmpty()) {
-                            val firstStickerFile = File(event.context.filesDir, "packs/${stickers[0].fileName}")
-                            if (firstStickerFile.exists()) {
-                                withContext(Dispatchers.IO) {
-                                    val trayPath = convertImageToTrayIcon(event.context, Uri.fromFile(firstStickerFile), event.pack.packId)
+                        // Ensure tray icon exists and DB is updated
+                        val trayFile = File(File(event.context.filesDir, "packs/${event.pack.packId}"), "tray.webp")
+                        if (event.pack.trayIcon.isEmpty() || !trayFile.exists()) {
+                            if (stickers.isNotEmpty()) {
+                                val firstStickerFile = File(event.context.filesDir, "packs/${stickers[0].fileName}")
+                                if (firstStickerFile.exists()) {
+                                    val trayPath = convertImageToTrayIcon(
+                                        event.context,
+                                        Uri.fromFile(firstStickerFile),
+                                        event.pack.packId
+                                    )
                                     if (trayPath != null) {
                                         dao.updateTrayIcon(event.pack.packId, trayPath)
                                     }
                                 }
                             }
                         }
+                        true to null
                     }
-                    event.onResult(true, null)
+                    event.onResult(result.first, result.second)
                 }
+            }
+            is StickerPackEvent.ExportPack -> viewModelScope.launch {
+                runCatching {
+                    StickerPackArchiveService(event.context, dao, stickerDao)
+                        .exportPack(event.pack.packId, event.destination)
+                }.onSuccess { event.onResult(null) }
+                    .onFailure { event.onResult(it.message ?: "Export failed") }
+            }
+            is StickerPackEvent.ImportPack -> viewModelScope.launch {
+                runCatching {
+                    StickerPackArchiveService(event.context, dao, stickerDao)
+                        .importPack(event.source)
+                }.onSuccess { event.onResult(null) }
+                    .onFailure { event.onResult(it.message ?: "Import failed") }
             }
         }
     }

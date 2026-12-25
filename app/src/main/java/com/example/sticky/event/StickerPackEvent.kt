@@ -1,6 +1,7 @@
 package com.example.sticky.event
 
 import android.content.Context
+import android.net.Uri
 import com.example.sticky.model.database.table.StickerPackTable
 
 sealed interface StickerPackEvent {
@@ -17,4 +18,6 @@ sealed interface StickerPackEvent {
     data class DoneSeedingStickers(val isSeeingStickers: Boolean) : StickerPackEvent
     data class DoneSelectingTrayIcon(val isSelectingTrayIcon: Boolean) : StickerPackEvent
     data class ExportToWhatsApp(val pack: StickerPackTable, val context: Context, val onResult: (Boolean, String?) -> Unit) : StickerPackEvent
+    data class ExportPack(val pack: StickerPackTable, val destination: Uri, val context: Context, val onResult: (String?) -> Unit) : StickerPackEvent
+    data class ImportPack(val source: Uri, val context: Context, val onResult: (String?) -> Unit) : StickerPackEvent
 }
